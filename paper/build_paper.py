@@ -114,20 +114,25 @@ def format_ref(r: dict) -> str:
 
 # ---- docx helpers ----------------------------------------------------------------------------------------------
 def add_runs(par, text: str, size: float | None = None) -> None:
-    """**bold**, *italic*, ^superscript^ and _{subscript}."""
-    for token in re.split(r"(\*\*[^*]+\*\*|\*[^*]+\*|\^[^^]+\^|_\{[^}]+\})", text):
+    """**bold**, *italic*, ^superscript^ and _{subscript}.
+
+    re.split with one capture group alternates plain text (even positions) and markup (odd positions). Only markup
+    is formatted: plain text that merely starts with "*" (e.g. "*\tCorrespondence: ...") must stay as it is.
+    """
+    for i, token in enumerate(re.split(r"(\*\*[^*]+\*\*|\*[^*]+\*|\^[^^]+\^|_\{[^}]+\})", text)):
         if not token:
             continue
-        if token.startswith("**"):
+        markup = i % 2 == 1
+        if markup and token.startswith("**"):
             run = par.add_run(token[2:-2])
             run.bold = True
-        elif token.startswith("*"):
+        elif markup and token.startswith("*"):
             run = par.add_run(token[1:-1])
             run.italic = True
-        elif token.startswith("^"):
+        elif markup and token.startswith("^"):
             run = par.add_run(token[1:-1])
             run.font.superscript = True
-        elif token.startswith("_{"):
+        elif markup and token.startswith("_{"):
             run = par.add_run(token[2:-1])
             run.font.subscript = True
         else:

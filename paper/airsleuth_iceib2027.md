@@ -1,10 +1,10 @@
 ---
 article_type: Proceeding Paper
 title: AirSleuth: A Tool-Grounded LLM Agent for Explainable PM_{2.5} Source Attribution and Personalized Activity Advice from Public Low-Cost Sensor Networks
-authors: 陳彥愷 ^1,^*, 陳宏郁 ^1^, 王鼎昌 ^1^, 李家豐 ^1^ and 周聖儒 ^1^ [English names to be filled in]
+authors: Yen-Kai Chen ^1^, Hung-Yu Chen ^1^, Ting-Chang Wang ^1^, Chia-Feng Lee ^1,*^ and Sheng-Ju Chou ^1^
 affiliations:
-  - ^1^	[Department], [University], [City] [Postal code], Taiwan; [e-mail addresses]
-correspondence: [e-mail of the corresponding author]
+  - ^1^	Department of Electrical Engineering, National Chung Hsing University, Taichung 402202, Taiwan; g115064191@mail.nchu.edu.tw (Y.-K.C.); g115064140@mail.nchu.edu.tw (H.-Y.C.); g115064172@mail.nchu.edu.tw (T.-C.W.); g115064167@mail.nchu.edu.tw (C.-F.L.); g115064176@mail.nchu.edu.tw (S.-J.C.)
+correspondence: g115064167@mail.nchu.edu.tw
 presented: Prepared for submission to the 7th International Conference on Electronic Communications, Internet of Things and Big Data (ICEIB 2027), New Taipei, Taiwan, 23–25 April 2027.
 abstract: Air-quality services report a color-coded index, yet people mainly need to know why fine particulate matter (PM_{2.5}) is high nearby and what to do about it. Taiwan's public network of low-cost sensors can answer both questions, but its readings are noisy, biased and hard to interpret. We present AirSleuth, a domain AI agent in which a large language model (LLM) only interprets questions, plans tool calls and words the answer, while deterministic tools perform quality control, city-specific calibration, spatial source attribution, short-term forecasting and evidence-based ranking of actions; a number-traceability check rejects answers containing values that are absent from tool outputs. Using 15.5 million 5-min records from 2560 sensors in Taichung and Kaohsiung, 18 reference stations and 124 weather stations, semi-synthetic injections on real background fields show that the spatial classifier reaches 84% accuracy (macro-F1 0.80), compared with 19% for an index-only rule and 51% for a nearest-sensor rule, and rejects 99% of single-sensor faults. Calibration lowers leave-one-site-out error by 14–20%. In a 40-question comparison using the same Gemini model, AirSleuth kept every number traceable and matched official activity guidance in 96% of answerable questions. The LLM alone reached 25% and invented current readings in 46% of its answers; an LLM with raw-data tools reached 33%.
 keywords: low-cost sensors; PM_{2.5}; source attribution; LLM agents; function calling; calibration; Internet of Things; explainable AI
@@ -163,7 +163,7 @@ AirSleuth shows that a tool-grounded LLM agent can turn a noisy public IoT netwo
 
 ## Back Matter
 
-**Author Contributions:** Conceptualization, methodology, software, validation and writing were carried out by the project team; [individual roles to be filled in]. All authors have read and agreed to the published version of the manuscript.
+**Author Contributions:** Conceptualization, methodology, software, validation and writing were carried out by the project team. All authors have read and agreed to the published version of the manuscript.
 
 **Funding:** This research received no external funding.
 

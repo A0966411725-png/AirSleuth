@@ -5,11 +5,14 @@
 - **簡報檔：**`final/AirSleuth_期末簡報.pptx`，由 `python -m slides.final.build_final_deck` 產生。
   - 超過 20 頁，每頁的備忘稿就是講稿。
   - 實驗數字直接讀 `experiments/results/`。
+  - 第 10～15 頁是完整的演算法架構說明（總覽圖、Algorithm 1～3）。
+  - 引用自動編號成 [1]、[2]…，最後兩頁是 References（資料來自 `paper/references.json`）。
 - **版面：**依老師課堂建議，黑底、白字、橘色標題、黃色重點。
 - **demo 截圖：**`final/shots/`，由 `python -m slides.final.capture_demo` 擷取。
   - 需要先啟動網站，並另外安裝 Playwright；它會驅動本機的 Edge。
 - **影片：**`python -m slides.final.make_video`
   - 講稿用 Gemini 語音合成，每段再轉回文字核對內容。
+  - 語音依講稿內容快取；插入新頁面後，沒改的講稿不用重錄。
   - 用 PowerPoint 匯出 1080p MP4。
   - 影片檔很大，不進版控，由使用者上傳 YouTube。
 

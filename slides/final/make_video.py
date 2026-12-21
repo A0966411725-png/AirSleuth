@@ -185,10 +185,25 @@ def transcript(path: Path, expected: str, tries: int = 5) -> str | None:
     return best
 
 
+def realign_cache(texts: list[str], engine: str) -> None:
+    """簡報插入或刪除頁面後，頁碼會改變。依講稿內容（digest）把舊的語音對到新的頁碼，沒改的講稿就不用重做。"""
+    old = {}
+    for meta_path in AUDIO.glob("[0-9][0-9].json"):
+        meta, wav = json.loads(meta_path.read_text(encoding="utf-8")), meta_path.with_suffix(".wav")
+        if wav.exists() and meta.get("engine") == engine:
+            old[meta["digest"]] = (wav.read_bytes(), meta_path.read_bytes())
+    for i, text in enumerate(texts, 1):
+        found = old.get(hashlib.sha256(text.encode()).hexdigest()[:16])
+        if found:
+            (AUDIO / f"{i:02d}.wav").write_bytes(found[0])
+            (AUDIO / f"{i:02d}.json").write_bytes(found[1])
+
+
 def make_audio(windows: bool = False) -> list[dict]:
     AUDIO.mkdir(exist_ok=True)
     prs = Presentation(str(DECK))
     engine = WINDOWS_ENGINE if windows else TTS_MODEL
+    realign_cache([clean(s.notes_slide.notes_text_frame.text) for s in prs.slides], engine)
     report = []
     for i, slide in enumerate(prs.slides, 1):
         text = clean(slide.notes_slide.notes_text_frame.text)

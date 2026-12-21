@@ -9,14 +9,18 @@
 
 from __future__ import annotations
 
+import html
+import json
 import re
 from pathlib import Path
 
 import pandas as pd
 from pptx import Presentation
 from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.dml import MSO_LINE
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
+from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,7 +79,7 @@ def pct(x: float) -> str:
 
 
 # ---- 版面工具 --------------------------------------------------------------------------------------------------
-def text_box(slide, x, y, w, h, text, size=20, color=WHITE, bold=False, align=PP_ALIGN.LEFT, spacing=1.15):
+def text_box(slide, x, y, w, h, text, size=20, color=WHITE, bold=False, align=PP_ALIGN.LEFT, spacing=1.15, font=FONT):
     tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
     tf = tb.text_frame
     tf.word_wrap = True
@@ -83,11 +87,11 @@ def text_box(slide, x, y, w, h, text, size=20, color=WHITE, bold=False, align=PP
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         p.alignment = align
         p.line_spacing = spacing
-        rich(p, line, size, color, bold)
+        rich(p, line, size, color, bold, font)
     return tb
 
 
-def rich(p, line: str, size: float, color: str, bold: bool) -> None:
+def rich(p, line: str, size: float, color: str, bold: bool, font: str = FONT) -> None:
     """**文字** 顯示為黃色粗體重點。"""
     for token in re.split(r"(\*\*[^*]+\*\*)", line):
         if not token:
@@ -95,10 +99,36 @@ def rich(p, line: str, size: float, color: str, bold: bool) -> None:
         run = p.add_run()
         hl = token.startswith("**")
         run.text = token[2:-2] if hl else token
-        run.font.name = FONT
+        run.font.name = font
         run.font.size = Pt(size)
         run.font.bold = bold or hl
         run.font.color.rgb = rgb(YELLOW if hl else color)
+
+
+def arrow(slide, x1, y1, x2, y2, color=GREY, dash=False):
+    """箭頭（先設線條樣式，最後才加 tailEnd，XML 順序才符合 PowerPoint 的結構）。"""
+    c = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(x1), Inches(y1), Inches(x2), Inches(y2))
+    c.line.color.rgb = rgb(color)
+    c.line.width = Pt(2)
+    if dash:
+        c.line.dash_style = MSO_LINE.DASH
+    ln = c.line._get_or_add_ln()
+    ln.append(ln.makeelement(qn("a:tailEnd"), {"type": "triangle", "w": "med", "len": "med"}))
+    return c
+
+
+def flow_box(slide, x, y, w, h, title, body, line=GREY, title_color=WHITE, size=14):
+    """流程圖的方塊：上面粗體標題，下面灰色說明。"""
+    panel(slide, x, y, w, h, line=line)
+    text_box(slide, x + 0.03, y + 0.06, w - 0.06, 0.42, title, size, title_color, True, PP_ALIGN.CENTER, 1.0)
+    text_box(slide, x + 0.03, y + 0.46, w - 0.06, h - 0.5, body, size - 3, GREY, False, PP_ALIGN.CENTER, 1.0)
+
+
+def code_block(slide, lines: list[str], x, y, w, h, size=13):
+    """虛擬碼：等寬字、深色底；**文字** 一樣用黃色標出重點（例如呼叫的演算法）。"""
+    panel(slide, x, y, w, h, line=GREY)
+    text_box(slide, x + 0.15, y + 0.12, w - 0.3, h - 0.24, "\n".join(lines), size, WHITE, False, spacing=1.12,
+             font="Consolas")
 
 
 def bullets(slide, items: list[str], x=0.8, y=1.9, w=11.7, h=4.8, size=22, gap=10):
@@ -197,7 +227,7 @@ def build(r: dict) -> Deck:
 大家好，我們是 Air Sleuth 團隊，今天報告的期末專題是 Air Sleuth 空品偵探。
 這是一個結合物聯網微型感測器與領域知識的空氣品質 AI Agent。
 它不只告訴你空氣好不好，還會判斷污染從哪裡來，並且依照你的族群和活動，給出可以照做、而且每個數字都查得到出處的建議。
-接下來大約十五分鐘，我們會說明動機、系統設計、實作、實驗結果，最後展示網站。""")
+接下來大約二十分鐘，我們會說明動機、系統設計、實作、實驗結果，最後展示網站。""")
     text_box(s, 0.8, 1.6, 11.7, 1.2, "AirSleuth 空品偵探", 60, ORANGE, True)
     text_box(s, 0.8, 2.85, 11.7, 1.0, "結合 IoT 微型感測器與領域知識的空氣品質 Domain AI Agent", 28, WHITE, True)
     text_box(s, 0.8, 3.75, 11.7, 0.6, "**判斷污染從哪裡來**　＋　**依你的情況給建議**　＋　**每個數字都能追溯**", 22)
@@ -279,6 +309,8 @@ def build(r: dict) -> Deck:
 最後第八個模組輸出四段式回答：結論、原因、建議、信心程度，以及完整的工具呼叫紀錄。""")
     image(s, HERE / "architecture_zh.png", 1.47, 1.8, w=10.4)
 
+    algorithm_overview(d)
+
     s = d.slide("實作｜LLM 規劃器", "Gemini function calling＋三道防線", """
 實作上，規劃器用的是 Gemini 三點五 Flash Lite，透過 function calling 使用三個工具：地點解析、空品分析、領域知識。
 空品分析這個工具裡面，會依序跑八個資料工具，每一步都記錄。
@@ -289,6 +321,8 @@ def build(r: dict) -> Deck:
                 "防線 2：帶單位的數字都要在工具結果中找到，否則**重寫一次**，再不行就用規則回答",
                 "防線 3：沒有 key、模型 503／429／逾時 → **自動換模型或改用確定性流程**",
                 "每一次工具呼叫的參數與結果都記錄，網站可以展開查看"], y=1.95)
+
+    algorithm_1(d)
 
     s = d.slide("核心演算法｜Algorithm 2", "用空間型態判斷污染從哪裡來", """
 這是我們的核心演算法：空間來源判斷。
@@ -305,16 +339,19 @@ def build(r: dict) -> Deck:
     text_box(s, 0.8, 5.0, 11.7, 1.2, "B：15 km 中位數｜L：2 km 中位數（不足 5 個就擴大到 4、8 km）｜E = L − B｜"
              "升高：比自己前 6 小時高 **50% 且 ≥ 5 μg/m³**", 16, GREY)
 
-    s = d.slide("分析與決策", "校正、預測、個人化建議", """
-分析引擎還有兩個部分。第一是在地校正：臺中和高雄各有一組公式，用最近氣象站的濕度修正。
+    s = d.slide("分析引擎｜校正與預測", "校正、預測與信心程度", """
+來源判斷之後，分析引擎還有兩個步驟。第一是在地校正：臺中和高雄各有一組公式，用最近氣象站的濕度修正。
 第二是短期預測：用國家測站過去的資料訓練多元線性迴歸，只用查詢時間以前的資料，避免偷看未來。
-決策模組依照新版空氣品質指標，對孩童、長者、氣喘和心血管疾病患者提前一級提醒，再用活動效益減去暴露風險，排序每一個行動。
-換地點只在局部或次區域事件時才會出現，而且至少要改善五微克才會建議。""")
+預測的變化量會套到查詢點，但限制在目前濃度的負百分之五十到正百分之一百之間；如果測站剛出現短暫尖峰，就不套用。
+最後依照感測器數量、濕度、來源判斷和資料新舊，決定信心程度。校正後的濃度和預測，接著交給 Algorithm 3 排序建議。""")
     bullets(s, ["**在地校正**：臺中、高雄各一組 ref = a + b·sensor + c·RH（濕度用最近氣象站）",
-                "**短期預測**：只用查詢時間之前的資料訓練 MLR（1／3／6 小時）；測站短暫尖峰時不套用",
-                "**個人化**：敏感族群提前一級（S-032）；分數 = 活動效益 − λ(等級) × 暴露（濃度 × 換氣量 × 時間）",
-                "**空間邏輯**：換地點只在局部／次區域型；改時段、換地點至少要改善 **5 μg/m³**",
-                "**信心程度**：感測器少、濕度 ≥ 85%、來源不確定、資料超過 30 分鐘 → 逐級降低"], y=1.95)
+                "**短期預測**：只用查詢時間之前的資料訓練 MLR（1／3／6 小時）",
+                "  預測的變化量套到查詢點，限制在目前濃度的 −50%～+100%",
+                "  測站**短暫尖峰**（≥ 6 小時中位數 2 倍、且比附近感測器高 15 以上）→ 不套用",
+                "**信心程度**：感測器少、濕度 ≥ 85%、來源不確定、資料超過 30 分鐘 → 逐級降低",
+                "校正後的濃度與預測 → 交給 **Algorithm 3** 排序建議"], y=1.95)
+
+    algorithm_3(d)
 
     s = d.slide("規格驅動開發｜OpenSpec", "研究主張 → 需求 → 程式 → 驗證", f"""
 依照老師課堂示範的規格驅動開發，我們用 OpenSpec 把系統寫成可以驗證的規格。
@@ -449,6 +486,217 @@ Air Sleuth 的數字全部可以追溯，建議有 {pct(r['e4_as_agree'])} 符�
     return d
 
 
+# ---- 演算法架構（老師要求：簡報要有完整的演算法架構說明） --------------------------------------------------
+def algorithm_overview(d: Deck) -> None:
+    s = d.slide("演算法架構", "從一句提問到一句建議：兩層演算法", """
+這一頁是整個演算法的架構，分成兩層。
+第一層是語言模型規劃層。使用者提問後，Gemini 規劃器決定要呼叫哪個工具，一共有三個：地點解析、空品分析、領域知識。回答送出前，還要通過數字可追溯檢查，最後輸出結論、原因、建議、信心四段式回答。
+第二層是空品分析工具的內部，也就是 Algorithm 1，全部是確定性的程式，依序執行，每一步都留下紀錄。
+先取得十五公里內前六小時的感測器資料並檢查品質，接著用 Algorithm 2 判斷污染來源，再做在地校正和多元線性迴歸預測，然後用 Algorithm 3 排序建議，最後決定信心程度。
+下面灰色的字是迴圈和例外處理：感測器不夠就擴大半徑，沒有資料就改用國家測站，測站出現尖峰就不套用預測。
+所以語言模型只負責想和說，每一個數字都來自第二層的程式。""")
+    text_box(s, 0.8, 1.68, 11.7, 0.4, "第一層｜LLM 規劃（Gemini function calling）", 15, YELLOW, True)
+    top = [("使用者提問", "地點、族群、活動\n不明確就先追問"),
+           ("③ 規劃器", "Gemini 決定\n要呼叫哪個工具"),
+           ("三個工具", "resolve_place\nanalyze_air_quality\nretrieve_knowledge"),
+           ("數字可追溯檢查", "帶單位的數字都要\n在工具結果找得到"),
+           ("四段式回答", "結論、原因、\n建議、信心")]
+    gap, y1, h1 = 0.35, 2.08, 1.15
+    w1 = (11.7 - gap * (len(top) - 1)) / len(top)
+    for i, (title, body) in enumerate(top):
+        x = 0.8 + i * (w1 + gap)
+        flow_box(s, x, y1, w1, h1, title, body, line=ORANGE if i == 2 else GREY)
+        if i:
+            arrow(s, x - gap + 0.03, y1 + h1 / 2, x - 0.03, y1 + h1 / 2)
+    tool_x = 0.8 + 2 * (w1 + gap) + w1 / 2
+
+    text_box(s, 0.8, 3.42, 5.6, 0.4, "第二層｜Algorithm 1（確定性程式，每步記錄）", 15, YELLOW, True)
+    arrow(s, tool_x, y1 + h1 + 0.03, tool_x, 3.86, ORANGE, dash=True)
+    text_box(s, tool_x + 0.1, 3.4, 3.2, 0.4, "analyze_air_quality 內部", 13, ORANGE)
+    steps = [("取資料＋品質", "15 km、前 6 小時\n缺值、卡住、濕度", GREY),
+             ("Alg. 2 來源判斷", "B、L、E、C\n局部／次區域／區域", ORANGE),
+             ("在地校正", "a + b·感測器 + c·RH\n臺中、高雄各一組", GREY),
+             ("MLR 預測", "1／3／6 小時後\n只用過去的資料", GREY),
+             ("Alg. 3 建議排序", "效益 − λ × 暴露\n取分數前 3 名", ORANGE),
+             ("信心程度", "感測器數、濕度、\n來源、資料新舊", GREY)]
+    gap2, y2, h2 = 0.3, 3.9, 1.2
+    w2 = (11.7 - gap2 * (len(steps) - 1)) / len(steps)
+    xs = []
+    for i, (title, body, line) in enumerate(steps):
+        x = 0.8 + i * (w2 + gap2)
+        xs.append(x)
+        flow_box(s, x, y2, w2, h2, title, body, line=line, title_color=YELLOW if line == ORANGE else WHITE, size=14)
+        if i:
+            arrow(s, x - gap2 + 0.03, y2 + h2 / 2, x - 0.03, y2 + h2 / 2)
+    notes = {0: "↳ 沒有感測器資料\n→ 改用測站，信心＝低", 1: "↳ 2 km 內 < 5 個感測器\n→ 擴大到 4、8 km",
+             3: "↳ 測站短暫尖峰\n→ 不套用預測", 4: "↳ 只在局部／次區域換地點\n且至少改善 5 μg/m³"}
+    for i, note in notes.items():
+        text_box(s, xs[i] - 0.05, y2 + h2 + 0.08, w2 + 0.1, 0.9, note, 11, GREY, align=PP_ALIGN.CENTER, spacing=1.0)
+    text_box(s, 0.8, 6.38, 11.7, 0.5, "LLM 只負責「想」和「說」；**每個數字都來自第二層的程式**", 18, WHITE, True, PP_ALIGN.CENTER)
+
+
+def algorithm_1(d: Deck) -> None:
+    s = d.slide("演算法｜Algorithm 1", "主流程：analyze_air_quality 依序做了什麼", """
+這是 Algorithm 1，也就是空品分析工具裡面的主流程。
+第一行先取得查詢點十五公里內、前六小時的微型感測器資料，並檢查品質。
+第三到第六行是一個迴圈：從兩公里開始做來源判斷，如果兩公里內可信的感測器不到五個，就把半徑加倍，最多到八公里。
+接著取得國家測站和氣象站的資料。如果微型感測器不夠，就改用國家測站的數值，並且把信心程度設為低；否則，就用在地公式校正。
+第十行用多元線性迴歸預測一、三、六小時後的濃度，測站出現短暫尖峰時不套用。
+最後查詢領域知識、用 Algorithm 3 排序建議、決定信心程度，組成回答。每一步的參數和結果都會寫進工具紀錄。""")
+    code_block(s, [
+        "Input : 地點 p、時間 t、族群 g、活動 a",
+        "Output: 結論、原因、前 3 名建議、信心、工具紀錄",
+        "01  D ← GetMicrosensors(p, 15 km, 前 6 h)",
+        "02  AssessQuality(D);  r ← 2 km",
+        "03  repeat",
+        "04      src ← SourceAttribution(D, p, r)  **▷ Algorithm 2**",
+        "05      if src.n_local < 5 then r ← 2r",
+        "06  until src.n_local ≥ 5 or 已擴大到 8 km",
+        "07  S ← GetStation(p);  W ← GetWeather(p)",
+        "08  if 感測器不足 then c ← S.PM2.5;  信心上限 ← 低",
+        "09  else c ← Calibrate(src.L, W.RH)",
+        "10  ĉ ← ForecastMLR(S, 1/3/6 h)  ▷ 測站尖峰不套用",
+        "11  K ← RetrieveKnowledge(g, a, src.type)",
+        "12  actions ← Recommend(c, ĉ, src, g, a, K)  **▷ Algorithm 3**",
+        "13  conf ← Confidence(n_local, RH, src.type, 新舊)",
+        "14  return Compose(c, src, actions, conf, trace)"], 0.8, 1.85, 7.9, 4.95, size=15)
+    bullets(s, ["**迴圈**：局部感測器不夠就擴大半徑（2 → 4 → 8 km）",
+                "**例外**：沒有感測器資料就改用國家測站；兩者都沒有就直接說明無法判斷",
+                "**不偷看未來**：只讀查詢時間以前的資料，真實事件可以完整重播",
+                "**可追溯**：每一步的參數與結果都寫進工具紀錄"], x=9.0, y=1.9, w=3.9, h=4.9, size=16)
+
+
+def algorithm_3(d: Deck) -> None:
+    s = d.slide("演算法｜Algorithm 3", "個人化建議：效益減掉暴露風險，排出前三名", """
+這是 Algorithm 3，負責把分析結果變成個人化的建議。
+第一行先依新版空氣品質指標決定等級，孩童、長者、氣喘和心血管疾病患者提前一級。
+接著列出候選行動：照常、降低強度、改到室內；延後和換地點必須至少改善五微克才會加入，而且換地點只在局部型或次區域型事件時才有效。
+每個行動的分數是活動效益減掉風險權重乘上暴露量，暴露量是濃度乘上換氣量乘上時間。濃度二十五以上、而且個人等級已達對敏感族群不健康時，運動效益打折。
+右邊是各等級的風險權重，這些是假設值，我們把它調整到和環境部的活動建議一致。最後取分數最高的三個行動。""")
+    code_block(s, [
+        "Input : 濃度 c、預測 ĉ、來源 src、族群 g、活動 a",
+        "Output: 分數最高的 3 個行動",
+        "01  level ← AQI 等級(c)",
+        "02  if g ∈ 敏感族群 then level ← level + 1",
+        "03  候選 ← {照常, 降低強度, 改到室內}",
+        "04  if min(ĉ) ≤ c − 5 then 加入「延後」",
+        "05  if src ∈ {局部, 次區域} and 8 km 外 ≤ c − 5",
+        "        then 加入「換地點」",
+        "06  for each 行動 x in 候選 do",
+        "07      暴露_x ← 濃度_x × 換氣量_x × 時間",
+        "08      效益_x ← 活動效益 × (1 − 延後／交通代價)",
+        "09      if 濃度_x ≥ 25 and level ≥ 2 then 效益_x × 0.45",
+        "10      **score_x ← 效益_x − λ(level) × 暴露_x**",
+        "11  return 分數前 3 名"], 0.8, 1.85, 7.9, 4.95, size=15)
+    table(s, [["個人等級", "λ"], ["良好", "0.02"], ["普通", "0.05"], ["對敏感族群不健康", "0.12"],
+              ["對所有族群不健康", "0.30"], ["非常不健康", "0.80"], ["危害", "2.00"]],
+          x=9.0, y=1.9, w=3.9, col_w=[2.8, 1.1], size=13, row_h=0.4)
+    text_box(s, 9.0, 4.85, 3.9, 2.0, "換氣量：靜態 1、散步 2、運動 4\n"
+             "依據：敏感族群提前一級（S-032）、暴露量（S-034）、運動效益（S-033、S-061）\n"
+             "λ 與換氣量是**假設值**，調成與環境部指引一致", 12, GREY, spacing=1.05)
+
+
+# ---- 引用編號與參考文獻 ------------------------------------------------------------------------------------------
+SID = re.compile(r"S-\d{3}")
+SID_GROUP = re.compile(r"（(S-\d{3}(?:、S-\d{3})*)）")
+
+
+def _runs(prs):
+    for slide in prs.slides:
+        for shape in slide.shapes:
+            frames = []
+            if shape.has_text_frame:
+                frames.append(shape.text_frame)
+            if getattr(shape, "has_table", False) and shape.has_table:
+                frames += [cell.text_frame for row in shape.table.rows for cell in row.cells]
+            for tf in frames:
+                for p in tf.paragraphs:
+                    yield from p.runs
+
+
+def number_citations(prs) -> list[str]:
+    """投影片上的 S-xxx 依第一次出現的順序改成 [1]、[2]…（和論文 build_paper.py 的做法一樣），回傳順序。"""
+    order: list[str] = []
+    for run in _runs(prs):
+        for sid in SID.findall(run.text):
+            if sid not in order:
+                order.append(sid)
+    num = {sid: i + 1 for i, sid in enumerate(order)}
+    fmt = lambda sids: "[" + ", ".join(str(num[s]) for s in sids) + "]"
+    for run in _runs(prs):
+        text = SID_GROUP.sub(lambda m: " " + fmt(m.group(1).split("、")), run.text)
+        run.text = SID.sub(lambda m: fmt([m.group(0)]), text)
+    return order
+
+
+def _source_row(sid: str) -> dict:
+    """paper/references.json 沒有的來源，從 research/sources.md 讀（只收 verified）。"""
+    for line in (ROOT / "research" / "sources.md").read_text(encoding="utf-8").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells and cells[0] == sid:
+            if cells[-1] != "verified":
+                raise SystemExit(f"{sid} 不是 verified，不能放進參考文獻")
+            return {"sid": sid, "kind": "web", "author": cells[3], "title": cells[4], "year": cells[2], "url": cells[5]}
+    raise SystemExit(f"找不到來源 {sid}")
+
+
+def ieee_ref(r: dict) -> str:
+    """IEEE 格式（課程論文用 IEEE）。"""
+    title = re.sub(r"\s*<sub>\s*([^<]*?)\s*</sub>", r"\1", html.unescape(r["title"]))  # PM<sub>2.5</sub> → PM2.5
+    title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", title)).strip()
+    if r["kind"] == "web":
+        url = r["url"]
+        if url.startswith("https://doi.org/"):
+            return f"{r['author']}, “{title},” {r['year']}, doi: {url.removeprefix('https://doi.org/')}."
+        return f"{r['author']}, “{title},” {r['year']}. [Online]. Available: {url}"
+
+    def name(a: dict) -> str:
+        family = a["family"].title() if a["family"].isupper() else a["family"]
+        given = a.get("given", "").title() if a.get("given", "").isupper() else a.get("given", "")
+        ini = " ".join("-".join(q[0] + "." for q in part.split("-") if q) for part in given.replace(".", " ").split())
+        return f"{ini} {family}".strip()
+
+    names = [name(a) for a in r["authors"]]
+    authors = (names[0] + " et al." if len(names) > 6 else
+               names[0] if len(names) == 1 else
+               " and ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + ", and " + names[-1])
+    if r["kind"] == "arxiv":
+        return f"{authors}, “{title},” arXiv:{r['arxiv']}, {r['year']}."
+    journal = html.unescape(r.get("journal_abbrev") or r.get("journal") or "")
+    if not journal and "egusphere" in r["doi"]:
+        journal = "EGUsphere [preprint]"
+    parts = [journal] if journal else []
+    if r.get("volume"):
+        parts.append(f"vol. {r['volume']}")
+    if r.get("issue"):
+        parts.append(f"no. {r['issue']}")
+    if r.get("pages"):
+        pages = str(r["pages"])
+        parts.append(f"pp. {pages.replace('-', '–')}" if "-" in pages else f"Art. no. {pages}")
+    parts.append(str(r["year"]))
+    return f"{authors}, “{title},” {', '.join(parts)}, doi: {r['doi']}."
+
+
+def reference_slides(d: Deck, order: list[str], per_slide: int = 8) -> None:
+    refs = {r["sid"]: r for r in json.loads((ROOT / "paper" / "references.json").read_text(encoding="utf-8"))}
+    entries = [ieee_ref(refs.get(sid) or _source_row(sid)) for sid in order]
+    pages = [entries[i:i + per_slide] for i in range(0, len(entries), per_slide)]
+    for k, chunk in enumerate(pages):
+        suffix = f"（{k + 1}/{len(pages)}）" if len(pages) > 1 else ""
+        s = d.slide("參考文獻", "References" + suffix, "最後是參考文獻。這裡列出簡報中引用的文獻，編號對應投影片上方括號裡的數字。" if k == 0
+                    else "這是參考文獻的下一頁，完整的來源清單也放在 GitHub 上。")
+        tb = s.shapes.add_textbox(Inches(0.8), Inches(1.75), Inches(11.7), Inches(5.1))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        for i, text in enumerate(chunk):
+            p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            p.space_after = Pt(7)
+            p.line_spacing = 1.05
+            # 中文字型會把彎引號排成全形，改用直引號
+            text = text.replace("“", '"').replace("”", '"').replace("’", "'")
+            rich(p, f"[{k * per_slide + i + 1}] {text}", 13, WHITE, False)
+
+
 def cropped(path: Path) -> Path:
     """裁掉 Streamlit 側欄與頁首空白，只留主畫面，放進投影片時字比較大。"""
     from PIL import Image
@@ -505,6 +753,7 @@ Gemini 自己決定先解析地點，再做空品分析，最後取得領域知�
 
 def main() -> None:
     d = build(results())
+    reference_slides(d, number_citations(d.prs))
     d.prs.save(OUT)
     print(f"已輸出 {OUT.relative_to(ROOT)}：{d.n} 張")
 
